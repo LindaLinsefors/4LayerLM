@@ -1,5 +1,8 @@
 To Claude: Do not touch this file, it's mine! You may read but not write here.
 
+--------------------------------------------------------------------------------------------------
+
+Old
 
 
 Hpothesis:
@@ -71,7 +74,7 @@ L0.Attn.k:18
 
 ----------------------------------------------------------------------------
 
-h.1.Attn
+h.0.Attn, C
 
 q:282 
 * Always on
@@ -100,3 +103,5 @@ head  1 is probably a general contex head
 k:152
 * On for a large number of tokens
 * Drives attention in head 1
+
+----------------------------------------------------------------------------

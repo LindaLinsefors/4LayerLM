@@ -1,4 +1,6 @@
-"""Do the sink-heavy L0 heads compensate with a large OV circuit?  (sink seed 45)
+"""Do the sink-heavy L0 heads compensate with a large OV circuit?
+(seed 45 = t-87f91319 by default; `python ov_compute.py 47` for t-freqtest47,
+whose cache gets the suffix _freqtest47.)
 
 Per head h, over cached Pile rows:
   static:  singular values of the OV map  M_h = W_O^h W_V^h  (768x768, rank <= 128)
@@ -30,8 +32,12 @@ LOG_LO, LOG_HI = -4.0, 2.0     # ||.|| bin range 1e-4 .. 1e2
 NC = 20                        # content-mass bins
 
 
+SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 45
+SUFFIX = {45: "", 46: "_sink46", 47: "_freqtest47"}[SEED]
+
+
 def main():
-    model, _ = load.load_sink(45)
+    model, _ = load.load_sink(SEED)
     model.to(DEV)
     attn = model.h[0].attn
     rms1 = model.h[0].rms_1
@@ -104,7 +110,7 @@ def main():
 
     out = HERE / "cache"
     np.savez_compressed(
-        out / "ov_stats.npz",
+        out / f"ov_stats{SUFFIX}.npz",
         sv=sv[:, :128],
         wnorm_hist=wnorm_hist.cpu().numpy(), vnorm_hist=vnorm_hist.cpu().numpy(),
         log_lo=LOG_LO, log_hi=LOG_HI,
@@ -114,7 +120,7 @@ def main():
         emb_norm_mean=(xnorm_sum / n_k).cpu().numpy(),
         n_rows=N_ROWS,
     )
-    print(f"\nsaved {out / 'ov_stats.npz'}")
+    print(f"\nsaved {out / f'ov_stats{SUFFIX}.npz'}")
     print("top OV singular value per head:", sv[:, 0].round(3))
     print("OV Frobenius per head:", np.sqrt((sv**2).sum(1)).round(3))
     print("mean ||W_O v|| per head:", (vnorm_sum / n_k).cpu().numpy().round(3))

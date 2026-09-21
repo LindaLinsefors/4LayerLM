@@ -61,3 +61,27 @@ modal app list                                   # is it still running
 modal volume get vpd-4layer /sink-models/runs/t-freqtest47/inv_freq_trajectory.npz .
 modal volume get vpd-4layer /sink-models/runs/t-freqtest47/metrics.jsonl .
 ```
+
+## t-simplesink48 — 2-layer SimpleStories model with sinks + untied head (2026-09-20)
+
+The simple_2l architecture (2L, d 192, 6 heads / 3 KV heads, MLP 768, n_ctx 512,
+vocab 4019, full-head rotary dim 32) plus the two sink-model changes:
+`tie_word_embeddings: false` and `attention_sinks: true` (the public
+`causal_sink_sdpa` handles GQA by repeating kv internally). Training recipe =
+the original simple_2l pretrain (gf6rbga0): 100k steps, global batch 64 × 512
+(32,768 tokens/step), lr 1e-4, warmup 600, decay ×0.1, wd 0.1, float32; seed 48.
+
+- Data: `hide/prestage_simple_data_modal.py` tokenizes all 2,115,696
+  SimpleStories train stories with the simple_2l WordPiece tokenizer (appends
+  `[EOS]`, id 1 — asserted), packs into 513-token rows →
+  `/sink-models/datasets/simplestories_tok_512/` (+ `_val` from the test split)
+  on volume `vpd-4layer`. ~10k-step epochs, reshuffled per epoch, ~9-10 epochs
+  over the run (the original consumed ~8).
+- Launcher: `hide/pretrain_simple_modal.py` (same patches as pretrain_modal.py:
+  inv_freq trajectory → `/sink-models/runs/t-simplesink48/inv_freq_trajectory.npz`
+  (16 planes here), fixed cache dir `pretrain_cache/spd-t-simplesink48/`,
+  periodic commits, resume). Single A10G. Smoke = 500 steps attached; full =
+  deploy + `--mode full` (server-side spawn).
+- Loading: `load.load_sink(48)` — installs the raw final learned inv_freq from
+  `hide/cache/inv_freq_trajectory_simplesink48.npz` (download after the run),
+  returns the simple_2l tokenizer.

@@ -162,13 +162,22 @@ def load_simple_2l():
 
 SINK_MODELS_DIR = Path(__file__).parent / "sink-models" / "pretrain_cache"
 FITTED_ROPE = Path(__file__).parent / "sink-models" / "hide" / "cache" / "fitted_freqs_avg.npz"
+FREQTEST47_ROPE = (Path(__file__).parent / "own-pretrain" / "hide" / "cache"
+                   / "inv_freq_trajectory.npz")
+SIMPLESINK48_ROPE = (Path(__file__).parent / "own-pretrain" / "hide" / "cache"
+                     / "inv_freq_trajectory_simplesink48.npz")
 
 
 def load_sink(seed: int = 45, corrected_rope: bool = True):
     """Load one of the attention-sink target models (see models_and_decomps.md):
-    "sink seed 45" = t-87f91319 or "sink seed 46" = t-75f6c439. Same architecture
-    as pile_4l except an untied lm_head and one learned zero-value sink logit
-    per head (h.<l>.attn.sinks). Tokenizer is the same GPT-NeoX one as pile_4l.
+    "sink seed 45" = t-87f91319, "sink seed 46" = t-75f6c439, seed 47 =
+    Linda's own replication pretrain "t-freqtest47", or seed 48 =
+    "t-simplesink48", Linda's own 2-layer SimpleStories model with sinks +
+    untied head (own-pretrain/). Seeds 45-47: same architecture as pile_4l
+    except an untied lm_head and one learned zero-value sink logit per head
+    (h.<l>.attn.sinks); tokenizer = the pile_4l GPT-NeoX one. Seed 48: the
+    simple_2l architecture (2L, d 192, 6 heads / 3 KV heads, vocab 4019) plus
+    the same two sink-model changes; tokenizer = the simple_2l one.
 
     RoPE gotcha (discovered 2026-09-15, full story in sink-models/rope_report.md):
     the recorded rotary_base 10000 does NOT match how these models were trained —
@@ -180,23 +189,36 @@ def load_sink(seed: int = 45, corrected_rope: bool = True):
     sin/cos buffers by default. Pass corrected_rope=False for the (broken)
     as-configured forward.
 
+    For seeds 47/48 the exact learned spectrum is known (the safetensors export
+    drops the trained inv_freq; own-pretrain/README.md): the raw final row of
+    the run's inv_freq trajectory npz is installed — raw, not exponentiated,
+    since some unconstrained planes can learn slightly negative frequencies.
+
     Returns (model, tokenizer) — no ParameterComponents: the sink decompositions
     (C/D/E) are JAX/Orbax-only and are not loadable here.
     """
     import numpy as np
 
-    run = {45: "t-87f91319", 46: "t-75f6c439"}[seed]
+    run = {45: "t-87f91319", 46: "t-75f6c439", 47: "t-freqtest47",
+           48: "t-simplesink48"}[seed]
     model = _load_target_model(SINK_MODELS_DIR / f"spd-{run}", "model_step_100000.safetensors")
     if corrected_rope:
-        inv_freq = torch.tensor(np.exp(np.load(FITTED_ROPE)["log_inv_freq"]),
-                                dtype=torch.float32)  # (64,)
+        if seed == 47:
+            inv_freq = torch.tensor(np.load(FREQTEST47_ROPE)["inv_freq"][-1],
+                                    dtype=torch.float32)  # (64,) raw learned values
+        elif seed == 48:
+            inv_freq = torch.tensor(np.load(SIMPLESINK48_ROPE)["inv_freq"][-1],
+                                    dtype=torch.float32)  # (16,) raw learned values
+        else:
+            inv_freq = torch.tensor(np.exp(np.load(FITTED_ROPE)["log_inv_freq"]),
+                                    dtype=torch.float32)  # (64,)
         pos = torch.arange(model.config.n_ctx, dtype=torch.float32)
         angles = pos[:, None] * inv_freq[None, :]
-        emb = torch.cat([angles, angles], dim=-1)  # (n_ctx, 128), rotate-half layout
+        emb = torch.cat([angles, angles], dim=-1)  # (n_ctx, rotary_dim), rotate-half layout
         for block in model.h:
             block.attn.rotary_sin.copy_(emb.sin())
             block.attn.rotary_cos.copy_(emb.cos())
-    return model, load_tokenizer("pile_4l")
+    return model, load_tokenizer("simple_2l" if seed == 48 else "pile_4l")
 
 
 def load(model_name: str):

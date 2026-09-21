@@ -1,8 +1,8 @@
-"""Render figures + report.md for the sink45 layer-0 attention analysis.
+"""Render figures + sink45_report_h0.md for the sink45 layer-0 attention analysis.
 
 Reads hide/cache/l0_attn_stats.npz (built by compute.py) and writes, one level up:
-  l0_sink_mass_vs_position.png, l0_offset_profile.png, l0_token_sink_hist.png,
-  report.md
+sink45_report_h0.md + figures in sink-seed-45-figs/.
+(The freqtest47 replica is report_freqtest47.py.)
 """
 
 import sys
@@ -14,6 +14,8 @@ import numpy as np
 HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
 OUT = HERE.parent
+FIGS = OUT / "sink-seed-45-figs"
+FIGS.mkdir(exist_ok=True)
 sys.path.insert(0, str(ROOT))
 import load  # noqa: E402
 
@@ -65,7 +67,7 @@ for h in range(NH):  # direct labels at the right edge of the full panel
 fig.suptitle("Sink seed 45, layer 0: attention mass on the built-in sink slot vs query position "
              f"({n_rows} Pile rows)")
 fig.tight_layout()
-fig.savefig(OUT / "l0_sink_mass_vs_position.png", bbox_inches="tight")
+fig.savefig(FIGS / "l0_sink_mass_vs_position.png", bbox_inches="tight")
 plt.close(fig)
 
 fig, ax = plt.subplots(figsize=(7, 4.5))
@@ -79,7 +81,7 @@ ax.set_ylabel("mean attention mass  $\\langle A_{i,i-d}\\rangle$")
 ax.set_title("Layer 0: mean attention mass vs distance (log–log)")
 ax.legend(fontsize=8)
 fig.tight_layout()
-fig.savefig(OUT / "l0_offset_profile.png", bbox_inches="tight")
+fig.savefig(FIGS / "l0_offset_profile.png", bbox_inches="tight")
 plt.close(fig)
 
 # same x-axis, but mean pre-softmax logit; reference: each head's sink logit
@@ -95,7 +97,7 @@ ax.set_ylabel("mean attention logit  $\\langle q_i\\cdot k_{i-d}\\rangle/\\sqrt{
 ax.set_title("Layer 0: mean attention logit vs distance (dotted: sink logit $s_h$)")
 ax.legend(fontsize=8)
 fig.tight_layout()
-fig.savefig(OUT / "l0_offset_logits.png", bbox_inches="tight")
+fig.savefig(FIGS / "l0_offset_logits.png", bbox_inches="tight")
 plt.close(fig)
 
 # per-query sink-mass histograms (spread over individual queries, positions >= 64)
@@ -120,7 +122,7 @@ for scale, fname in [("log", "l0_sink_mass_query_hist.png"),
     fig.suptitle("Per-query sink mass distribution, all queries at positions $\\geq$ 64 "
                  f"({n_rows} Pile rows, {scale} y; dashed: mean)")
     fig.tight_layout()
-    fig.savefig(OUT / fname, bbox_inches="tight")
+    fig.savefig(FIGS / fname, bbox_inches="tight")
     plt.close(fig)
 
 # tail fractions from the histogram (bin resolution 0.01)
@@ -151,7 +153,7 @@ axes[0, 0].set_ylabel("token ids"); axes[1, 0].set_ylabel("token ids")
 fig.suptitle(f"Per-query-token mean sink mass, the {len(sel)} token ids with $\\geq$ {MIN} "
              "occurrences at positions $\\geq$ 64 (dashed: all-token mean)")
 fig.tight_layout()
-fig.savefig(OUT / "l0_token_sink_hist.png", bbox_inches="tight")
+fig.savefig(FIGS / "l0_token_sink_hist.png", bbox_inches="tight")
 plt.close(fig)
 
 # OV compensation figure (from ov_compute.py)
@@ -182,7 +184,7 @@ axes[1].legend(fontsize=8)
 fig.suptitle("Layer 0 OV: what the heads actually write into the residual stream "
              f"({int(OV['n_rows'])} Pile rows, queries at positions ≥ 64)")
 fig.tight_layout()
-fig.savefig(OUT / "l0_ov_write_norms.png", bbox_inches="tight")
+fig.savefig(FIGS / "l0_ov_write_norms.png", bbox_inches="tight")
 plt.close(fig)
 
 def wq(h, p):  # write-norm quantile from the log-histogram
@@ -284,7 +286,7 @@ for h in head_order:
     axes2[1].set_title("linear, $d \\leq 32$ (bars p25–p75, whiskers p5–p95)")
     fig.suptitle(f"head {h}: mean attention mass vs token distance")
     fig.tight_layout()
-    fig.savefig(OUT / f"l0_offset_h{h}.png", bbox_inches="tight")
+    fig.savefig(FIGS / f"l0_offset_h{h}.png", bbox_inches="tight")
     plt.close(fig)
 
     fig, axes2 = plt.subplots(1, 2, figsize=(11, 3.6))
@@ -303,16 +305,16 @@ for h in head_order:
                       (32, sink_logits[h]), ha="right", va="bottom", fontsize=8)
     fig.suptitle(f"head {h}: mean attention logit vs token distance (dashed: sink logit)")
     fig.tight_layout()
-    fig.savefig(OUT / f"l0_offset_logits_h{h}.png", bbox_inches="tight")
+    fig.savefig(FIGS / f"l0_offset_logits_h{h}.png", bbox_inches="tight")
     plt.close(fig)
 
     perhead_md.append(f"""### Head {h} — mean sink mass {mean_sink[h]:.2f}
 
 {HEAD_NOTES[h]}
 
-![head {h} distance profile](l0_offset_h{h}.png)
+![head {h} distance profile](sink-seed-45-figs/l0_offset_h{h}.png)
 
-![head {h} logit distance profile](l0_offset_logits_h{h}.png)
+![head {h} logit distance profile](sink-seed-45-figs/l0_offset_logits_h{h}.png)
 
 **Query tokens with the lowest sink mass** (most content-attending):
 
@@ -388,9 +390,9 @@ non-sink mass within query−key distance $d$.
 
 ## Spread of sink mass across individual queries
 
-![per-query sink mass histograms](l0_sink_mass_query_hist.png)
+![per-query sink mass histograms](sink-seed-45-figs/l0_sink_mass_query_hist.png)
 
-![per-query sink mass histograms, linear y](l0_sink_mass_query_hist_linear.png)
+![per-query sink mass histograms, linear y](sink-seed-45-figs/l0_sink_mass_query_hist_linear.png)
 
 Same data twice: log y (top; shows the tails) and linear y (bottom, per-head y scale;
 shows where the bulk actually sits). Distribution of $A_{{i,\\mathrm{{sink}}}}$ over all ~{sink_hist[0].sum() / 1e3:.0f}k individual
@@ -421,7 +423,7 @@ The means hide very different shapes:
 
 ## Is it position dependent?
 
-![sink mass vs position](l0_sink_mass_vs_position.png)
+![sink mass vs position](sink-seed-45-figs/l0_sink_mass_vs_position.png)
 
 Mostly **no** — with two systematic exceptions:
 
@@ -443,7 +445,7 @@ its layers 2–3, per `endoftext-pos0/`).
 
 ## Distance profile
 
-![offset profile](l0_offset_profile.png)
+![offset profile](sink-seed-45-figs/l0_offset_profile.png)
 
 Mean mass at distance $d$ (conditional on the query having a key at that distance). All heads
 peak at **$d = 1$** — layer 0 is previous-token-flavored across the board — but the decay
@@ -455,7 +457,7 @@ comparable to $d = 1$. The uptick at $d \\gtrsim 300$ in heads 3/4 is far querie
 mass on early-chunk keys (positions ≲ 60) — a mild residual chunk-start preference in the
 *content* attention of the two medium-range heads, even though key 0 itself receives ≈ 0.
 
-![logit offset profile](l0_offset_logits.png)
+![logit offset profile](sink-seed-45-figs/l0_offset_logits.png)
 
 The same profile in **pre-softmax logit** units, $\\langle \\ell_{{i,i-d}}\\rangle$ with
 $\\ell_{{ij}} = q_i\\cdot k_j/\\sqrt{{128}}$ (linear y — logits can be negative), with each
@@ -476,7 +478,7 @@ previous-token peak is the weakest, matching its more distributed profile.
 
 ## Which query tokens attend to content vs mostly sink?
 
-![token sink histograms](l0_token_sink_hist.png)
+![token sink histograms](sink-seed-45-figs/l0_token_sink_hist.png)
 
 Per-query-token mean sink mass over the {len(sel)} token ids with ≥ {MIN} occurrences at
 positions ≥ 64. The split is strikingly **syntax vs prose**:
@@ -560,7 +562,7 @@ $$w_i^h = W_O^h \\sum_{{j\\le i}} A_{{ij}}\\, v_j,\\qquad
 (Reference scale: the residual stream at this point is the raw embedding, mean norm
 {float(OV['emb_norm_mean']):.2f}.)
 
-![OV write norms](l0_ov_write_norms.png)
+![OV write norms](sink-seed-45-figs/l0_ov_write_norms.png)
 
 - **The compensation is real and large.** The sink-heavy heads 0/2/5 have the *biggest* OV
   circuits in the layer: per-key write norm $\\lVert W_O^h v_j\\rVert$ averages 2.6–3.1 vs
@@ -606,5 +608,5 @@ $$w_i^h = W_O^h \\sum_{{j\\le i}} A_{{ij}}\\, v_j,\\qquad
    head 1).
 """
 
-(OUT / "report.md").write_text(report, encoding="utf-8")
-print("wrote report.md + 3 figures")
+(OUT / "sink45_report_h0.md").write_text(report, encoding="utf-8")
+print("wrote sink45_report_h0.md + figures")

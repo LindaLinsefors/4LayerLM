@@ -1,4 +1,6 @@
-"""Layer-0 attention statistics for the sink seed 45 model (t-87f91319).
+"""Layer-0 attention statistics for a sink model (seed 45 = t-87f91319 by default;
+pass a seed on the command line: `python compute.py 47` for t-freqtest47, whose
+cache gets the suffix _freqtest47).
 
 Recomputes the full per-head layer-0 attention (including the learned sink
 slot, GPT-OSS style: softmax over [key logits, sink logit], sink column
@@ -44,8 +46,12 @@ QPOS_MIN = 64        # query-token sink stats use positions >= this
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
 
+SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 45
+SUFFIX = {45: "", 46: "_sink46", 47: "_freqtest47"}[SEED]
+
+
 def main():
-    model, tokenizer = load.load_sink(45)  # corrected RoPE
+    model, tokenizer = load.load_sink(SEED)  # corrected / learned RoPE
     model.to(DEV)
     attn = model.h[0].attn
     rms1 = model.h[0].rms_1
@@ -135,7 +141,7 @@ def main():
     out = HERE / "cache"
     out.mkdir(exist_ok=True)
     np.savez_compressed(
-        out / "l0_attn_stats.npz",
+        out / f"l0_attn_stats{SUFFIX}.npz",
         sink_pos=(sink_pos / n_q).cpu().numpy(),
         key0_pos=(key0_pos / n_q).cpu().numpy(),
         neff_pos=(neff_pos / n_q).cpu().numpy(),
@@ -151,7 +157,7 @@ def main():
         sink_logits=attn.sinks.detach().cpu().numpy(),
         n_rows=N_ROWS, window=WINDOW, qpos_min=QPOS_MIN,
     )
-    print(f"\nsaved {out / 'l0_attn_stats.npz'}")
+    print(f"\nsaved {out / f'l0_attn_stats{SUFFIX}.npz'}")
     print("L0 sink logits per head:", attn.sinks.detach().cpu().numpy().round(3))
 
 

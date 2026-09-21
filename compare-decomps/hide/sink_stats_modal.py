@@ -23,12 +23,14 @@ pos_fires_sink_modal.py's fetch stage; F's run dir was written in place by
 its trainer (sink-models/redo-decomps/hide/train_modal.py).
 
 RoPE: C/D/E forwards use the loader as-is (configured base-1e4 — what those
-decompositions were trained against, see the sink-models ⚠ section). F was
-TRAINED with the fitted corrected spectrum monkeypatched in, so its forward
-installs the same patch (/fitted_freqs_avg.npz on the volume) + an in-job
-NLL sanity assert.
+decompositions were trained against, see the sink-models ⚠ section). F and G
+were TRAINED with a monkeypatched spectrum, so their forwards install the
+same patch (+ an in-job NLL sanity assert): F = the fitted corrected
+spectrum (/fitted_freqs_avg.npz on the volume); G = freqtest47's EXACT raw
+learned spectrum (final row of /sink-models/runs/t-freqtest47/
+inv_freq_trajectory.npz — raw, not log: 6 planes are slightly negative).
 
-Run:  modal run compare-decomps/hide/sink_stats_modal.py --names F
+Run:  modal run compare-decomps/hide/sink_stats_modal.py --names G
 Then: modal volume get vpd-4layer /<file> compare-decomps/hide/cache/
 """
 
@@ -47,8 +49,8 @@ image = (
 )
 
 RUNS = {"C": "p-d60af588", "D": "p-fecd6a6b", "E": "p-bd411e35",
-        "F": "p-c45e0001"}
-FITTED_ROPE = {"F"}  # decompositions trained with the fitted corrected RoPE
+        "F": "p-c45e0001", "G": "p-47de0001"}
+PATCHED_ROPE = {"F", "G"}  # trained with a monkeypatched RoPE spectrum
 STEP = 100000
 FIRE_THRESH = 0.1
 VOCAB = 50277
@@ -56,6 +58,17 @@ K = 20
 DIMS = {"attn.q_proj": (768, 768), "attn.k_proj": (768, 768),
         "attn.v_proj": (768, 768), "attn.o_proj": (768, 768),
         "mlp.c_fc": (768, 3072), "mlp.down_proj": (3072, 768)}  # (d_in, d_out)
+
+
+def _rope_spectrum(name):
+    """The RAW per-plane inv_freq the decomposition was trained against."""
+    import numpy as np
+    if name == "F":   # fitted corrected spectrum (log-parameterized fit)
+        lif = np.load("/data/fitted_freqs_avg.npz")["log_inv_freq"]
+        return np.exp(np.asarray(lif, np.float64))
+    assert name == "G"  # freqtest47's learned spectrum, raw (6 planes < 0)
+    d = np.load("/data/sink-models/runs/t-freqtest47/inv_freq_trajectory.npz")
+    return np.asarray(d["inv_freq"][int(np.argmax(d["steps"]))], np.float64)
 
 
 def _load(name):
@@ -69,17 +82,16 @@ def _load(name):
 
     run = RUNS[name]
     root = Path("/data/sink-models")
-    if name in FITTED_ROPE:
-        # F was trained with this exact spectrum monkeypatched in (see
+    if name in PATCHED_ROPE:
+        # F/G were trained with this exact spectrum monkeypatched in (see
         # sink-models/redo-decomps/hide/train_modal.py); install it before the
         # target is built. Patch the module global — the builder reads it.
         from param_decomp.targets import llama_simple_mlp as lsm
-        lif = np.load("/data/fitted_freqs_avg.npz")["log_inv_freq"]
-        spec = jnp.asarray(np.exp(np.asarray(lif, np.float64)), jnp.float32)
+        spec = jnp.asarray(_rope_spectrum(name), jnp.float32)
         lsm.plain_rope_inv_freq = lambda cfg: spec
     loaded = open_jax_run(root / "runs" / run, step=STEP, data_root=root)
-    if name in FITTED_ROPE:
-        # sanity: fitted spectrum ⇒ target NLL ~2.5; broken base-1e4 gives ~8
+    if name in PATCHED_ROPE:
+        # sanity: patched spectrum ⇒ target NLL ~2.5-3; broken base-1e4 ~8
         rows = np.load("/data/pile_rows.npy")[:8]
         keys = loaded.ci_fn.fn.capture_keys
         with jax.set_mesh(loaded.mesh):
@@ -90,7 +102,7 @@ def _load(name):
         lse = np.log(np.exp(logits[:, :-1] - mx).sum(-1)) + mx[..., 0]
         nll = float((lse - np.take_along_axis(
             logits[:, :-1], rows[:, 1:, None], -1)[..., 0]).mean())
-        print(f"{name} target NLL (first 8 rows, fitted RoPE): {nll:.3f}",
+        print(f"{name} target NLL (first 8 rows, patched RoPE): {nll:.3f}",
               flush=True)
         assert nll < 4.0, f"RoPE patch did not take effect (NLL {nll:.2f})"
     return run, loaded
@@ -379,8 +391,8 @@ def main(names: str = "C,D,E") -> None:
     import concurrent.futures as cf
     todo = names.split(",")
     fns = [coci, top_tokens, act_signs, uv]
-    if todo == ["F"]:
-        fns.append(pos_fires)
+    if all(n in PATCHED_ROPE for n in todo):
+        fns.append(pos_fires)  # C/D/E have theirs from sink-models/hide/
     with cf.ThreadPoolExecutor(20) as ex:
         futs = [ex.submit(fn.remote, n) for fn in fns for n in todo]
         for f in futs:

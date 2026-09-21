@@ -23,12 +23,16 @@ After verifying: modal run ... --stage cleanup
 Output npz keys: "<a>|<b>|<mod>|r" (n_alive_a x n_alive_b, float16; a before b
 in old,newA,newB,C,D,E order), plus "<name>|<mod>|S1"/"S2" (float64) and "T".
 
-F extension (2026-09-19, decomposition F = p-c45e0001, the corrected-RoPE
-re-decomposition of C's target t-87f91319): stage `dump-f` dumps F's alive CI
-(fitted-RoPE forward — F's training-time forward; needs /coci_F.npz from
-sink_stats_modal.py first), and stage `grams-f` streams all SEVEN dumps
-(re-run dumps-trio + dumps-sink first if /data/cross_ci was cleaned) to write
-the 6 F-pairs -> /cross_r_F.npz (keys "<a>|F|<mod>|r" + S1/S2 + "T").
+F/G extension (2026-09-19/20; F = p-c45e0001, the corrected-RoPE
+re-decomposition of C's target t-87f91319; G = p-47de0001, C's recipe on
+Linda's own t-freqtest47 with its exact learned spectrum): stages `dump-f` /
+`dump-g` dump the alive CI under each run's own training-time RoPE (needs
+/coci_F.npz resp. /coci_G.npz from sink_stats_modal.py first), and stages
+`grams-f` / `grams-g` stream the dumps of that decomposition plus every
+EARLIER one in old,newA,newB,C,D,E,F,G order (re-run dumps-trio + dumps-sink
++ dump-f first if /data/cross_ci was cleaned) to write the new pairs ->
+/cross_r_F.npz (6 pairs, keys "<a>|F|<mod>|r" + S1/S2 + "T") resp.
+/cross_r_G.npz (7 pairs incl. F|G).
 """
 
 import modal
@@ -61,10 +65,22 @@ gram_image = modal.Image.debian_slim(python_version="3.12").pip_install(
 DEC = ["old", "newA", "newB", "C", "D", "E"]
 NEW_RUNS = {"newA": ("p-8383f5e5", 800000), "newB": ("p-4d9a6a12", 800000)}
 SINK_RUNS = {"C": ("p-d60af588", 100000), "D": ("p-fecd6a6b", 100000),
-             "E": ("p-bd411e35", 100000), "F": ("p-c45e0001", 100000)}
-FITTED_ROPE = {"F"}  # trained with the fitted corrected RoPE spectrum
-F_PAIRS = [(a, "F") for a in DEC]
+             "E": ("p-bd411e35", 100000), "F": ("p-c45e0001", 100000),
+             "G": ("p-47de0001", 100000)}
+PATCHED_ROPE = {"F", "G"}  # trained with a monkeypatched RoPE spectrum
+EXTRA = ["F", "G"]  # canonical order continues DEC; pairs = every earlier dec
 TRIO = {"old", "newA", "newB"}
+
+
+def _rope_spectrum(name):
+    """The RAW per-plane inv_freq the decomposition was trained against."""
+    import numpy as np
+    if name == "F":   # fitted corrected spectrum (log-parameterized fit)
+        lif = np.load("/data/fitted_freqs_avg.npz")["log_inv_freq"]
+        return np.exp(np.asarray(lif, np.float64))
+    assert name == "G"  # freqtest47's learned spectrum, raw (6 planes < 0)
+    d = np.load("/data/sink-models/runs/t-freqtest47/inv_freq_trajectory.npz")
+    return np.asarray(d["inv_freq"][int(np.argmax(d["steps"]))], np.float64)
 NEW_PAIRS = [(a, b) for i, a in enumerate(DEC) for b in DEC[i + 1:]
              if not (a in TRIO and b in TRIO)]
 MODS = [f"h.{l}.{m}" for l in range(4)
@@ -155,18 +171,17 @@ def _dump_jax(name: str) -> None:
     else:
         run, step_n = SINK_RUNS[name]
         root = Path("/data/sink-models")
-    if name in FITTED_ROPE:
-        # F was trained with this spectrum monkeypatched in — same patch here
+    if name in PATCHED_ROPE:
+        # F/G were trained with this spectrum monkeypatched in — same here
         from param_decomp.targets import llama_simple_mlp as lsm
-        lif = np.load("/data/fitted_freqs_avg.npz")["log_inv_freq"]
-        spec = jnp.asarray(np.exp(np.asarray(lif, np.float64)), jnp.float32)
+        spec = jnp.asarray(_rope_spectrum(name), jnp.float32)
         lsm.plain_rope_inv_freq = lambda cfg: spec
     loaded = open_jax_run(root / "runs" / run, step=step_n, data_root=root)
     placed, ci_fn = loaded.placed, loaded.ci_fn
     keys = ci_fn.fn.capture_keys
     assert set(MODS) == set(ci_fn.fn.output_names)
-    if name in FITTED_ROPE:
-        # sanity: fitted spectrum ⇒ target NLL ~2.5; broken base-1e4 gives ~8
+    if name in PATCHED_ROPE:
+        # sanity: patched spectrum ⇒ target NLL ~2.5-3; broken base-1e4 ~8
         r8 = np.load("/data/pile_rows.npy")[:8]
         with jax.set_mesh(loaded.mesh):
             logits = np.asarray(placed.clean_forward(
@@ -175,7 +190,7 @@ def _dump_jax(name: str) -> None:
         lse = np.log(np.exp(logits[:, :-1] - mx).sum(-1)) + mx[..., 0]
         nll = float((lse - np.take_along_axis(
             logits[:, :-1], r8[:, 1:, None], -1)[..., 0]).mean())
-        print(f"{name} target NLL (fitted RoPE): {nll:.3f}", flush=True)
+        print(f"{name} target NLL (patched RoPE): {nll:.3f}", flush=True)
         assert nll < 4.0, f"RoPE patch did not take effect (NLL {nll:.2f})"
     alive = _alive(name)
     Path(DUMP).mkdir(exist_ok=True)
@@ -278,54 +293,56 @@ def grams() -> None:
 
 @app.function(image=gram_image, gpu="A10G", volumes={"/data": vol},
               timeout=7200, memory=65536)
-def grams_f() -> None:
-    """Stream all SEVEN dumps batch-aligned once; accumulate S1/S2 + the 6
-    F-pair Grams in float64 on GPU; write finished Pearson r (f16)."""
+def grams_x(name: str) -> None:
+    """Stream the dumps of `name` + every earlier decomposition batch-aligned
+    once; accumulate S1/S2 + the (a, name) pair Grams in float64 on GPU;
+    write finished Pearson r (f16) -> /cross_r_<name>.npz."""
     import time
 
     import numpy as np
     import torch
 
     torch.backends.cuda.matmul.allow_tf32 = False
-    dec7 = DEC + ["F"]
-    alive = {n: _alive(n) for n in dec7}
-    n_of = {n: {m: len(alive[n][m]) for m in MODS} for n in dec7}
+    decs = DEC + EXTRA[:EXTRA.index(name) + 1]
+    pairs = [(a, name) for a in decs[:-1]]
+    alive = {n: _alive(n) for n in decs}
+    n_of = {n: {m: len(alive[n][m]) for m in MODS} for n in decs}
     off = {n: np.concatenate([[0], np.cumsum([n_of[n][m] for m in MODS])])
-           for n in dec7}
+           for n in decs}
 
     S1 = {n: {m: torch.zeros(n_of[n][m], dtype=torch.float64, device="cuda")
-              for m in MODS} for n in dec7}
-    S2 = {n: {m: torch.zeros_like(S1[n][m]) for m in MODS} for n in dec7}
+              for m in MODS} for n in decs}
+    S2 = {n: {m: torch.zeros_like(S1[n][m]) for m in MODS} for n in decs}
     G = {(a, b): {m: torch.zeros(n_of[a][m], n_of[b][m],
                                  dtype=torch.float64, device="cuda")
-                  for m in MODS} for a, b in F_PAIRS}
+                  for m in MODS} for a, b in pairs}
     T = 0
     t0 = time.time()
     for b in range(NB):
         series = {}
-        for n in dec7:
+        for n in decs:
             x = torch.from_numpy(
                 np.load(f"{DUMP}/{n}_b{b:03d}.npy")).cuda().float()
             series[n] = {m: x[:, off[n][i]:off[n][i + 1]]
                          for i, m in enumerate(MODS)}
-        T += next(iter(series["F"].values())).shape[0]
-        for n in dec7:
+        T += next(iter(series[name].values())).shape[0]
+        for n in decs:
             for m in MODS:
                 c = series[n][m]
                 S1[n][m] += c.sum(0).double()
                 S2[n][m] += (c * c).sum(0).double()
-        for a, bname in F_PAIRS:
+        for a, bname in pairs:
             for m in MODS:
                 G[(a, bname)][m] += (series[a][m].T @ series[bname][m]).double()
         if b % 25 == 0:
             print(f"batch {b + 1}/{NB}, {time.time() - t0:.0f}s", flush=True)
 
     data = {"T": np.array(T)}
-    for n in dec7:
+    for n in decs:
         for m in MODS:
             data[f"{n}|{m}|S1"] = S1[n][m].cpu().numpy()
             data[f"{n}|{m}|S2"] = S2[n][m].cpu().numpy()
-    for a, bname in F_PAIRS:
+    for a, bname in pairs:
         for m in MODS:
             mu_a = S1[a][m] / T
             mu_b = S1[bname][m] / T
@@ -335,9 +352,9 @@ def grams_f() -> None:
                 / torch.outer(sd_a, sd_b)
             r[~torch.isfinite(r)] = torch.nan
             data[f"{a}|{bname}|{m}|r"] = r.cpu().numpy().astype(np.float16)
-    np.savez(f"/data/cross_r_F.npz", **data)
+    np.savez(f"/data/cross_r_{name}.npz", **data)
     vol.commit()
-    print(f"saved /data/cross_r_F.npz ({time.time() - t0:.0f}s total)")
+    print(f"saved /data/cross_r_{name}.npz ({time.time() - t0:.0f}s total)")
 
 
 @app.function(image=gram_image, volumes={"/data": vol}, timeout=3600)
@@ -361,10 +378,14 @@ def main(stage: str) -> None:
         list(dump_sink.map(["C", "D", "E"]))
     elif stage == "dump-f":
         dump_sink.remote("F")
+    elif stage == "dump-g":
+        dump_sink.remote("G")
     elif stage == "grams":
         grams.remote()
     elif stage == "grams-f":
-        grams_f.remote()
+        grams_x.remote("F")
+    elif stage == "grams-g":
+        grams_x.remote("G")
     elif stage == "cleanup":
         cleanup.remote()
     else:

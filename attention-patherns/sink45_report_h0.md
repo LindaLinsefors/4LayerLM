@@ -49,9 +49,9 @@ non-sink mass within query−key distance $d$.
 
 ## Spread of sink mass across individual queries
 
-![per-query sink mass histograms](l0_sink_mass_query_hist.png)
+![per-query sink mass histograms](sink-seed-45-figs/l0_sink_mass_query_hist.png)
 
-![per-query sink mass histograms, linear y](l0_sink_mass_query_hist_linear.png)
+![per-query sink mass histograms, linear y](sink-seed-45-figs/l0_sink_mass_query_hist_linear.png)
 
 Same data twice: log y (top; shows the tails) and linear y (bottom, per-head y scale;
 shows where the bulk actually sits). Distribution of $A_{i,\mathrm{sink}}$ over all ~448k individual
@@ -87,7 +87,7 @@ The means hide very different shapes:
 
 ## Is it position dependent?
 
-![sink mass vs position](l0_sink_mass_vs_position.png)
+![sink mass vs position](sink-seed-45-figs/l0_sink_mass_vs_position.png)
 
 Mostly **no** — with two systematic exceptions:
 
@@ -109,7 +109,7 @@ its layers 2–3, per `endoftext-pos0/`).
 
 ## Distance profile
 
-![offset profile](l0_offset_profile.png)
+![offset profile](sink-seed-45-figs/l0_offset_profile.png)
 
 Mean mass at distance $d$ (conditional on the query having a key at that distance). All heads
 peak at **$d = 1$** — layer 0 is previous-token-flavored across the board — but the decay
@@ -121,7 +121,7 @@ comparable to $d = 1$. The uptick at $d \gtrsim 300$ in heads 3/4 is far queries
 mass on early-chunk keys (positions ≲ 60) — a mild residual chunk-start preference in the
 *content* attention of the two medium-range heads, even though key 0 itself receives ≈ 0.
 
-![logit offset profile](l0_offset_logits.png)
+![logit offset profile](sink-seed-45-figs/l0_offset_logits.png)
 
 The same profile in **pre-softmax logit** units, $\langle \ell_{i,i-d}\rangle$ with
 $\ell_{ij} = q_i\cdot k_j/\sqrt{128}$ (linear y — logits can be negative), with each
@@ -142,7 +142,7 @@ previous-token peak is the weakest, matching its more distributed profile.
 
 ## Which query tokens attend to content vs mostly sink?
 
-![token sink histograms](l0_token_sink_hist.png)
+![token sink histograms](sink-seed-45-figs/l0_token_sink_hist.png)
 
 Per-query-token mean sink mass over the 232 token ids with ≥ 200 occurrences at
 positions ≥ 64. The split is strikingly **syntax vs prose**:
@@ -269,9 +269,9 @@ far less), which is exactly the mean-mass-vs-mean-logit discrepancy discussed ab
 
 The context head: sink mass is near zero for almost everything except EOS; its content-side selectivity therefore shows in the *receivers* — EOS towers over everything (0.215), then comment/math openers.
 
-![head 1 distance profile](l0_offset_h1.png)
+![head 1 distance profile](sink-seed-45-figs/l0_offset_h1.png)
 
-![head 1 logit distance profile](l0_offset_logits_h1.png)
+![head 1 logit distance profile](sink-seed-45-figs/l0_offset_logits_h1.png)
 
 **Query tokens with the lowest sink mass** (most content-attending):
 
@@ -332,9 +332,9 @@ The context head: sink mass is near zero for almost everything except EOS; its c
 
 The broad medium-range head. Strongest content queries are **tab (0.09 sink!) and code/markup structure** (`'<'`, `' {'`, `' ='`, `'_{'`); receivers are statement ends/separators (`');'`, `'",'`, `'**'`, `';'`) plus EOS and prose linkers (`' between'`, `' who'`).
 
-![head 3 distance profile](l0_offset_h3.png)
+![head 3 distance profile](sink-seed-45-figs/l0_offset_h3.png)
 
-![head 3 logit distance profile](l0_offset_logits_h3.png)
+![head 3 logit distance profile](sink-seed-45-figs/l0_offset_logits_h3.png)
 
 **Query tokens with the lowest sink mass** (most content-attending):
 
@@ -395,9 +395,9 @@ The broad medium-range head. Strongest content queries are **tab (0.09 sink!) an
 
 Wakes on **`' to'` and newlines** (plus sentence/clause punctuation) — infinitive/line-start constructions that need an antecedent; EOS and opening delimiters receive.
 
-![head 4 distance profile](l0_offset_h4.png)
+![head 4 distance profile](sink-seed-45-figs/l0_offset_h4.png)
 
-![head 4 logit distance profile](l0_offset_logits_h4.png)
+![head 4 logit distance profile](sink-seed-45-figs/l0_offset_logits_h4.png)
 
 **Query tokens with the lowest sink mass** (most content-attending):
 
@@ -458,9 +458,9 @@ Wakes on **`' to'` and newlines** (plus sentence/clause punctuation) — infinit
 
 A previous-token head keyed to **hyphens, `' of'`, colons and indentation** — compound-word and list/key-value structure; `'){'` is its one outsize receiver.
 
-![head 5 distance profile](l0_offset_h5.png)
+![head 5 distance profile](sink-seed-45-figs/l0_offset_h5.png)
 
-![head 5 logit distance profile](l0_offset_logits_h5.png)
+![head 5 logit distance profile](sink-seed-45-figs/l0_offset_logits_h5.png)
 
 **Query tokens with the lowest sink mass** (most content-attending):
 
@@ -521,9 +521,9 @@ A previous-token head keyed to **hyphens, `' of'`, colons and indentation** — 
 
 A previous-token head that wakes on **quotes, braces and reference markers** (`'"'`, `'="'`, `'ref'`, `'{'`); receivers are code-line starts (`'){'`, `'if'`) and paragraph breaks.
 
-![head 2 distance profile](l0_offset_h2.png)
+![head 2 distance profile](sink-seed-45-figs/l0_offset_h2.png)
 
-![head 2 logit distance profile](l0_offset_logits_h2.png)
+![head 2 logit distance profile](sink-seed-45-figs/l0_offset_logits_h2.png)
 
 **Query tokens with the lowest sink mass** (most content-attending):
 
@@ -584,9 +584,9 @@ A previous-token head that wakes on **quotes, braces and reference markers** (`'
 
 Wakes mostly on **mid-word fragments and code/markup glue** (`'ing'`, `'in'`, `'](#'`, `'="'`, `'/'`) — consistent with a bigram/word-completion head; receivers are EOS and opening brackets.
 
-![head 0 distance profile](l0_offset_h0.png)
+![head 0 distance profile](sink-seed-45-figs/l0_offset_h0.png)
 
-![head 0 logit distance profile](l0_offset_logits_h0.png)
+![head 0 logit distance profile](sink-seed-45-figs/l0_offset_logits_h0.png)
 
 **Query tokens with the lowest sink mass** (most content-attending):
 
@@ -666,7 +666,7 @@ $$w_i^h = W_O^h \sum_{j\le i} A_{ij}\, v_j,\qquad
 (Reference scale: the residual stream at this point is the raw embedding, mean norm
 0.77.)
 
-![OV write norms](l0_ov_write_norms.png)
+![OV write norms](sink-seed-45-figs/l0_ov_write_norms.png)
 
 - **The compensation is real and large.** The sink-heavy heads 0/2/5 have the *biggest* OV
   circuits in the layer: per-key write norm $\lVert W_O^h v_j\rVert$ averages 2.6–3.1 vs
