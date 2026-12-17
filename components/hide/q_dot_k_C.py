@@ -23,8 +23,13 @@ sign-gauge fixing is needed. RoPE uses the FITTED corrected frequencies
 the true training convention is known.
 
 Per figure: 7 panel rows (all-heads sum + heads 0-5; head panels sum to the
-total) x 2 columns (full-max color scale | fixed +-4 logits total / +-2 per
-head); y = alive comps of the varying matrix by sample mean CI desc (ticks =
+total) x 3 columns (score, full-max color scale | score, fixed +-4 logits total
+/ +-2 per head | COSINE SIMILARITY between the distance-rotated q out-vector
+and the k out-vector, cos_h(c, D) = (R_D U_q,h) . U_k,c,h / (|U_q,h| |U_k,c,h|)
+per head and, in the all-heads row, the cosine of the full 768-d vectors
+sum_h (R_D U_q,h) . U_k,h / (|U_q| |U_k|); unweighted by activations, sign
+gauge = typical-activation sign of both components, full-max color scale);
+y = alive comps of the varying matrix by sample mean CI desc (ticks =
 component ids), x = D 0..511. Exactly SCALE px per step/component (manual
 pixel layout; spines offset outward so edge rows are not covered).
 
@@ -68,7 +73,8 @@ def rot(t):
 
 
 def scores(fixed_mod, fixed_id, vary_mod, order):
-    """(N, 6, 512) per-head score maps, typical-activation weighted."""
+    """(N, 6, 512) per-head score maps, typical-activation weighted, plus the
+    sign-gauged cosine maps: per head (N, 6, 512) and all-heads (N, 512)."""
     f = uv[f"{fixed_mod}|U"][fixed_id].astype(np.float64).reshape(N_HEAD, -1)
     V = uv[f"{vary_mod}|U"][order].astype(np.float64).reshape(-1, N_HEAD,
                                                               HEAD_DIM)
@@ -76,24 +82,37 @@ def scores(fixed_mod, fixed_id, vary_mod, order):
     # (score(D) = (R_D q).k = q.(R_-D k))
     sgn = 1.0 if "q_proj" in fixed_mod else -1.0
     frot = f[None] * COS[:, None, :] + rot(f)[None] * (sgn * SIN)[:, None, :]
-    S = np.einsum("dhp,nhp->nhd", frot, V) / np.sqrt(HEAD_DIM)
+    S = np.einsum("dhp,nhp->nhd", frot, V)               # raw per-head dots
     t_f = typ[f"{fixed_mod}|typical"][fixed_id]
     t_v = typ[f"{vary_mod}|typical"][order]
-    return S * t_f * t_v[:, None, None]
+    # cosine between the rotated fixed out-vector and each varying comp's
+    # out-vector, per head and for the full 768-d vectors (all heads); RoPE is
+    # orthogonal so |R_D f| = |f|; sign gauge = typical-activation sign of
+    # both components (the score product below is gauge-invariant on its own)
+    g = np.where(t_f < 0, -1.0, 1.0) * np.where(t_v < 0, -1.0, 1.0)  # (N,)
+    C_head = S / (np.linalg.norm(f, axis=-1)[None, :, None]
+                  * np.linalg.norm(V, axis=-1)[:, :, None]) * g[:, None, None]
+    C_tot = S.sum(axis=1) / (np.linalg.norm(f)
+                             * np.linalg.norm(V.reshape(len(order), -1),
+                                              axis=-1))[:, None] * g[:, None]
+    return S / np.sqrt(HEAD_DIM) * t_f * t_v[:, None, None], C_head, C_tot
 
 
 def make_figure(fixed_mod, fixed_id, vary_mod, order, out):
-    S = scores(fixed_mod, fixed_id, vary_mod, order)
+    S, C_head, C_tot = scores(fixed_mod, fixed_id, vary_mod, order)
     total = S.sum(axis=1)
-    scales = [("full max", np.abs(total).max(), np.abs(S).max()),
-              ("fixed", 4.0, 2.0)]
+    # (name, unit, all-heads range, per-head range) per column; the cosine
+    # column's range follows the "full max" convention (total row | head rows)
+    scales = [("full max", "logits", np.abs(total).max(), np.abs(S).max()),
+              ("fixed", "logits", 4.0, 2.0),
+              ("full max", "cosine", np.abs(C_tot).max(), np.abs(C_head).max())]
 
     N = len(order)
     PW, PH = N_CTX * SCALE, N * SCALE
     ML, MGAP, MR = 64, 136, 120
     MT, TT, MB = 56, 40, 36
     CBGAP, CBW = 8, 14
-    FW = ML + PW + MGAP + PW + MR
+    FW = ML + 3 * PW + 2 * MGAP + MR
     ROW_H = TT + PH + MB
     FH = MT + 7 * ROW_H
     fig = plt.figure(figsize=(FW / DPI, FH / DPI), dpi=DPI)
@@ -103,16 +122,19 @@ def make_figure(fixed_mod, fixed_id, vary_mod, order, out):
 
     ytick = np.arange(0, N, 20)
     maps = [total] + [S[:, h] for h in range(N_HEAD)]
+    cmaps = [C_tot] + [C_head[:, h] for h in range(N_HEAD)]
     titles = ["all heads (sum)"] + [f"head {h}" for h in range(N_HEAD)]
-    for r, (M, title) in enumerate(zip(maps, titles)):
-        for c, (sname, vt, vh) in enumerate(scales):
+    for r, (Ms, Mc, title) in enumerate(zip(maps, cmaps, titles)):
+        for c, (sname, unit, vt, vh) in enumerate(scales):
+            M = Mc if unit == "cosine" else Ms
             x0 = ML + c * (PW + MGAP)
             y0 = MT + r * ROW_H + TT
             ax = fig.add_axes(rect(x0, y0, PW, PH))
             vmax = vt if r == 0 else vh
             im = ax.imshow(M, aspect="auto", cmap="RdBu_r", vmin=-vmax,
                            vmax=vmax, interpolation="nearest")
-            ax.set_title(f"{title}   (color range ±{vmax:.3g} logits, "
+            what = "cos(R_D U_q, U_k)" if unit == "cosine" else "score"
+            ax.set_title(f"{title} {what}   (color range ±{vmax:.3g} {unit}, "
                          f"{sname}; this panel's |max| {np.abs(M).max():.3f})",
                          fontsize=9)
             ax.set_xlabel("distance D (key D tokens before query)", fontsize=8)
@@ -133,7 +155,9 @@ def make_figure(fixed_mod, fixed_id, vary_mod, order, out):
         f"C  {fixed_mod}:{fixed_id} · RoPE(D) · {vary_mod} (alive, {N} "
         f"comps), weighted by typical activations\n"
         f"score = t_q t_k (R_D U_q)·U_k/√128 per head (logits at typical "
-        "activation; t = CI- and corpus-weighted mean of x·V), corrected "
+        "activation; t = CI- and corpus-weighted mean of x·V); 3rd column = "
+        "cos(R_D U_q, U_k) per head / of the full vectors (unweighted, sign "
+        "gauge = typical-activation sign), corrected "
         "fitted RoPE spectrum; y ticks = component ids",
         fontsize=11, y=1 - 6 / FH, va="top")
     fig.savefig(out, dpi=DPI)

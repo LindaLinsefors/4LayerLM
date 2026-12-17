@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>p-2e0f7537 component viewer</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; display: flex; height: 100vh; color: #222; }
+  #side { width: 300px; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
+  #controls { padding: 8px; border-bottom: 1px solid #ddd; }
+  #controls > * { display: block; margin: 4px 0; width: 100%; box-sizing: border-box; }
+  #list { overflow-y: auto; flex: 1; }
+  #list div { padding: 3px 8px; cursor: pointer; font-family: ui-monospace, monospace; font-size: 12px; }
+  #list div:hover, #list div.sel { background: #eef; }
+  #main { flex: 1; overflow-y: auto; padding: 12px 16px; }
+  .ex { font-family: ui-monospace, monospace; font-size: 12.5px; padding: 4px 0; border-bottom: 1px solid #f0f0f0; white-space: pre-wrap; }
+  .tok { border-radius: 2px; }
+  .center { outline: 1.5px solid #000; }
+  .meta { color: #666; font-size: 12px; }
+  #status { color: #666; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="side">
+  <div id="controls">
+    <label>Open one or more <code>examples/*.jsonl.gz</code> files:
+      <input type="file" id="file" accept=".gz,.jsonl" multiple></label>
+    <select id="site"></select>
+    <select id="sort">
+      <option value="ci">sort: mean causal importance</option>
+      <option value="fire">sort: firing count</option>
+      <option value="idx">sort: component index</option>
+    </select>
+    <input id="find" placeholder="jump to component #">
+    <select id="color">
+      <option value="ci">colour tokens by causal importance</option>
+      <option value="act">colour tokens by component activation</option>
+    </select>
+    <div id="status">No file loaded. Works offline; nothing is uploaded.</div>
+  </div>
+  <div id="list"></div>
+</div>
+<div id="main"><p>Open a site file to begin. Each row on the left is one subcomponent.</p></div>
+<script>
+const sites = {};
+let current = null, selected = null;
+const $ = id => document.getElementById(id);
+
+async function readFile(file) {
+  let stream = file.stream();
+  if (file.name.endsWith('.gz')) stream = stream.pipeThrough(new DecompressionStream('gzip'));
+  const text = await new Response(stream).text();
+  const comps = [];
+  for (const line of text.split('\n')) if (line.trim()) comps.push(JSON.parse(line));
+  return comps;
+}
+
+$('file').onchange = async e => {
+  for (const f of e.target.files) {
+    $('status').textContent = `Loading ${f.name}…`;
+    const comps = await readFile(f);
+    if (comps.length) sites[comps[0].site] = comps;
+  }
+  const names = Object.keys(sites).sort();
+  $('site').innerHTML = names.map(n => `<option>${n}</option>`).join('');
+  $('site').value = names[names.length - 1];
+  $('status').textContent = `${names.length} site(s) loaded.`;
+  pickSite();
+};
+$('site').onchange = pickSite;
+$('sort').onchange = renderList;
+$('color').onchange = () => selected && show(selected);
+$('find').onchange = () => {
+  const c = current && current.find(c => c.component === +$('find').value);
+  if (c) show(c); else $('status').textContent = 'Not observed in this site (no examples).';
+};
+
+function pickSite() { current = sites[$('site').value]; renderList(); }
+
+function renderList() {
+  if (!current) return;
+  const key = $('sort').value;
+  const sorted = [...current].sort((a, b) =>
+    key === 'ci' ? b.mean_causal_importance - a.mean_causal_importance :
+    key === 'fire' ? b.firing_count - a.firing_count : a.component - b.component);
+  const list = $('list');
+  list.innerHTML = '';
+  for (const c of sorted) {
+    const d = document.createElement('div');
+    d.textContent = `#${c.component}  ci=${c.mean_causal_importance.toExponential(2)}  n=${c.firing_count}`;
+    d.onclick = () => show(c, d);
+    list.appendChild(d);
+  }
+}
+
+function esc(s) { return s.replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
+
+function show(c, row) {
+  selected = c;
+  document.querySelectorAll('#list .sel').forEach(e => e.classList.remove('sel'));
+  if (row) row.classList.add('sel');
+  const byAct = $('color').value === 'act';
+  let maxAbs = 1e-9;
+  if (byAct) for (const e of c.examples) for (const a of e.act) maxAbs = Math.max(maxAbs, Math.abs(a));
+  const parts = [`<h2>${c.site} / ${c.component}</h2>`,
+    `<p class="meta">firing count ${c.firing_count} of 10,027,008 tokens · mean CI ${c.mean_causal_importance.toExponential(3)} · ${c.examples.length} examples shown. Boxed token = example centre. Hover a token for CI and activation.</p>`];
+  for (const e of c.examples) {
+    const toks = e.tokens.map((t, i) => {
+      let bg;
+      if (byAct) {
+        const v = e.act[i] / maxAbs, a = Math.min(1, Math.abs(v));
+        bg = v >= 0 ? `rgba(220,60,40,${a})` : `rgba(40,90,220,${a})`;
+      } else bg = `rgba(255,140,0,${Math.min(1, e.ci[i])})`;
+      return `<span class="tok${i === e.center ? ' center' : ''}" style="background:${bg}" title="ci=${e.ci[i]} act=${e.act[i]}">${esc(t)}</span>`;
+    }).join('');
+    parts.push(`<div class="ex">${toks} <span class="meta">[centre at position ${e.center_position_in_sequence} of 512]</span></div>`);
+  }
+  $('main').innerHTML = parts.join('');
+  $('main').scrollTop = 0;
+}
+</script>
+</body>
+</html>

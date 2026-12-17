@@ -33,14 +33,13 @@ for i, arch in enumerate(ARCHS):
         ax.axhline(1e-6, color="green", ls="--", lw=0.8)
         ax.axvline(4096, color="gray", ls=":", lw=1)  # n_facts
         ax.axvline(96, color="gray", ls="--", lw=0.8)  # matrix rank
-        ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_ylim(1e-9, 2)
         ax.set_title(f"{arch}, coeff {coeff}", fontsize=11)
-        ax.legend(fontsize=7, loc="lower left")
+        ax.legend(fontsize=7)
         ax.grid(alpha=0.25)
         if i == 2:
-            ax.set_xlabel("component rank (by mean CI, desc; log)")
+            ax.set_xlabel("component rank (by mean CI, desc)")
         if j == 0:
             ax.set_ylabel("mean CI (lower_leaky, all facts)")
 fig.suptitle("C=8192 > n_facts=4096 (k12 targets), lookup-table CI: mean-CI spectra.\n"

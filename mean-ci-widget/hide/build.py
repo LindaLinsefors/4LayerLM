@@ -192,6 +192,29 @@ def build_new_data(coci_path: Path, top_path: Path, tokenizer) -> dict:
     return data
 
 
+def build_meanci_only_data(path: Path) -> dict:
+    """Per-matrix data from a neuron-alignment meanci_<name>.npz (sample mean
+    CI only; no top-token cache exists, so the hover shows id + mean CI)."""
+    z = np.load(path)
+    data = {}
+    for layer in range(4):
+        for block, mods in [("Attn", ATTN_MODS), ("MLP", MLP_MODS)]:
+            panels = []
+            for mod in mods:
+                prefix = f"h.{layer}.{mod}"
+                mean = z[f"{prefix}|mean"].astype(float)
+                order = np.lexsort((np.arange(len(mean)), -mean))
+                panels.append({
+                    "name": prefix,
+                    "n_alive": int((mean > 1e-6).sum()),
+                    "C": len(mean),
+                    "ci": [round(float(mean[i]), 9) for i in order],
+                    "idx": [int(i) for i in order],
+                })
+            data[f"L{layer} {block}"] = panels
+    return data
+
+
 def extract() -> dict:
     cache = CACHE / "data.json"
     data = (json.loads(cache.read_text(encoding="utf-8"))
@@ -232,6 +255,13 @@ def extract() -> dict:
                     / f"coci_{name}.npz",
                     CACHE / f"top_tokens_{name}.npz", tokenizer)
                 changed = True
+
+    for name in ("J", "Jcont"):
+        if name not in data:
+            data[name] = build_meanci_only_data(
+                ROOT / "neuron-alignment" / "hide" / "cache"
+                / f"meanci_{name}.npz")
+            changed = True
 
     if changed:
         cache.write_text(json.dumps(data), encoding="utf-8")
@@ -394,6 +424,17 @@ def main():
         new_sub + " All F forwards use the fitted (training-time) RoPE "
         "spectrum — unlike C/D/E there is no broken-RoPE caveat.",
         data)
+
+    only_sub = ("Mean CI = sample mean over the 4,000 cached Pile rows "
+                "(2.05M tokens), from neuron-alignment/hide/cache/"
+                "meanci_{J,Jcont}.npz; no top-token cache exists yet, so hover "
+                "shows only component id and mean CI.")
+    write_html(
+        "J", "J (decomposition p-47de0002 of freqtest47, H's recipe)",
+        only_sub, data)
+    write_html(
+        "Jcont", "J-cont (p-47de0003: J continued 100k more steps)",
+        only_sub, data)
 
 
 if __name__ == "__main__":

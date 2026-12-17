@@ -1,0 +1,237 @@
+# Decomposition "J" (p-47de0002; provisional name): H's recipe (p-2e0f7537) on G's model
+# t-freqtest47 (sinks + untied head, LEARNED RoPE installed by train_J_modal.py). Part of the
+# G<->H recipe swap (neuron-alignment/report.md); the other half is "I"
+# (config_I_pile4l_Grecipe.yaml). Runs on param-decomp 7b1197d + the sink/untied port.
+#
+# Sources: decomposition.sites/ci copied from H's shipped converted config
+# (new-decomps/p-2e0f7537-share/param-decomp-run/runs/p-2e0f7537/deliverable.yaml);
+# pd/eval from 7b1197d's pile_llama_simple_mlp-4L.yaml, the co-authors' public adaptation
+# of this recipe family, whose pd values equal H's W&B config
+# (neuron-alignment/hide/cache/H_wandb_config.json).
+#
+# Deviations from H (deliberate, user-approved option b, 2026-10-13):
+#   - pd.batch_size 2048 -> 256 (memory/cost; overridable with --batch at launch). Peak lr,
+#     schedule and steps unchanged, so the integrated lr sum(eta_t) equals H's.
+#   - pooled PPGD: H used a SHARED pool_size 8192 (internal code); public code owns pools
+#     per batch element -> size_per_batch_element 32 = 8192/256 keeps the total at 8192.
+#   - NonlinearityLocalityLoss: public main penalizes reads AND writes; H's internal code
+#     penalized writes only (same coeff/thresholds) -- not expressible publicly.
+# Substrate (no algorithmic effect): 8 GPUs (fsdp 8) instead of 32; compiler options =
+# tuned-v2 (H's preset) + xla_gpu_use_memcpy_local_p2p (Modal all-to-all fix, CLAUDE.md
+# substrate recipe; also set process-wide via XLA_FLAGS by the launcher); both remats;
+# jax's DEFAULT (BFC) allocator -- NOT the platform allocator the older-code F/G/I configs
+# use: under 7b1197d/jax 0.11 it made every step ~13x slower (per-buffer cudaMalloc/Free
+# inside each step's launch; GPUs ~90% idle; profiled 2026-10-13); target attention "xla"
+# (the sink attention is computed explicitly anyway); data = format-v2 dataset dir
+# (input_ids only, unsegmented rows = how the target was pretrained).
+run_name: pile4l-freqtest47-Hrecipe-b256-100k
+cadence:
+  checkpointing:
+    kind: periodic
+    save_every: 5000
+    retention:
+      kind: keep_last
+      n: 2
+data:
+  train:
+    kind: name
+    name: pile_neox_tok_512_v2
+  eval:
+    kind: name
+    name: pile_neox_tok_512_v2_val
+eval:
+  batch_size: 128
+  every: 1000
+  metrics:
+  - n_batches_accum: 1
+    type: CIHistograms
+  - ci_alive_threshold: 0.0
+    type: ComponentActivationDensity
+  - ci_alive_threshold: 0.0
+    groups:
+      layer_0:
+      - h.0.*
+      layer_1:
+      - h.1.*
+      layer_2:
+      - h.2.*
+      layer_3:
+      - h.3.*
+      total:
+      - '*'
+    type: CI_L0
+  - rounding_threshold: 0.0
+    type: CEandKLLosses
+  - type: CIMeanPerComponent
+  - init: random
+    source_shape: c
+    n_steps: 20
+    step_size: 0.1
+    type: PGDReconLoss
+  n_steps: 1
+  slow_every: 10000
+  slow_on_first_step: true
+decomposition:
+  sites:
+    kind: simple_mlp
+    layers:
+      kind: all
+    cs:
+      q_proj: 768
+      k_proj: 768
+      v_proj: 768
+      o_proj: 768
+      c_fc: 3072
+      down_proj: 3072
+    initialization: nonlinearity_aligned
+  ci:
+    type: global_transformer
+    input_tap: all_block_resids
+    d_model: 1088
+    n_blocks: 8
+    attention:
+      kind: mha
+      mask: causal
+      n_heads: 32
+      implementation: xla
+    ffn:
+      kind: gelu
+      hidden: 4352
+    component_conditioning:
+      kind: affine_clipped_component_activation
+      output_scale_init: 1.0
+      calibration:
+        min_n_tokens: 32768
+pd:
+  seed: 0
+  batch_size: 256
+  steps: 100000
+  ci_fn_optimizer:
+    type: muon
+    consistent_rms: 0.2
+    ns_dtype: bfloat16
+    grad_clip_norm: 1.0
+    lr_schedule:
+      max_val: 0.00028
+      points:
+      - at: 0.0
+        frac: 1.0
+      - at: 0.9
+        frac: 0.1
+        interp: cosine
+      - at: 1.0
+        frac: 0.1
+  components_optimizer:
+    type: muon
+    consistent_rms: 0.2
+    ns_dtype: bfloat16
+    grad_clip_norm: 1.0
+    lr_schedule:
+      max_val: 0.00028
+      points:
+      - at: 0.0
+        frac: 1.0
+      - at: 0.9
+        frac: 0.1
+        interp: cosine
+      - at: 1.0
+        frac: 0.1
+  faithfulness_warmup_lr: 0.001
+  faithfulness_warmup_steps: 0
+  faithfulness_warmup_weight_decay: 0.0
+  loss_metrics:
+  - frequency:
+      coeff: 4.2e-05
+      reference_datapoint_count: 6553600
+      ema_halflife_steps: 200
+    coeff: 0.0001275
+    normalize_at_one: true
+    type: ImportanceMinimalityLoss
+    gamma:
+      max_val: 1.0
+      points:
+      - at: 0.0
+        frac: 1.0
+      - at: 0.9
+        frac: 0.01
+      - at: 1.0
+        frac: 0.01
+  - type: NonlinearityLocalityLoss
+    coeff: 3.0e-05
+    relative_threshold:
+      max_val: 8.0
+      points:
+      - at: 0.0
+        frac: 1.0
+      - at: 1.0
+        frac: 0.25
+    unit_kind_coefficients:
+      neuron: 1.0
+      attention_head: 1.0
+  - type: MergedStochasticSubsetPooledPPGDReconLoss
+    coeff: 1.0
+    adv_fraction: 0.9
+    n_warmup_steps: 2
+    routing:
+      type: uniform_k_subset
+    optimizer:
+      beta1: 0.01
+      beta2: 0.99
+      eps: 1.0e-08
+      lr_schedule:
+        max_val: 0.02
+        points:
+        - at: 0.0
+          frac: 0.0
+        - at: 0.025
+          frac: 1.0
+        - at: 1.0
+          frac: 1.0
+      type: adam
+    pool:
+      size_per_batch_element: 32
+  - coeff: 1000.0
+    type: FaithfulnessLoss
+runtime:
+  compilation_cache_dir: /data/xla-cache
+  remat_recon_forwards: true
+  remat_ci_fn: true
+  mesh:
+    replicate: 1
+    fsdp: 8
+    tp: 1
+  sharding: owner
+  compiler_options:
+    xla_gpu_enable_latency_hiding_scheduler: true
+    xla_gpu_enable_triton_gemm: false
+    xla_gpu_enable_command_buffer: ""
+    xla_gpu_enable_highest_priority_async_stream: true
+    xla_gpu_all_reduce_combine_threshold_bytes: 1073741824
+    xla_gpu_all_gather_combine_threshold_bytes: 1073741824
+    xla_gpu_reduce_scatter_combine_threshold_bytes: 134217728
+    xla_gpu_enable_while_loop_double_buffering: false
+    xla_gpu_enable_all_gather_combine_by_dim: false
+    xla_gpu_enable_reduce_scatter_combine_by_dim: false
+    xla_gpu_use_memcpy_local_p2p: true
+  launch_env:
+    nccl_debug: INFO
+    env:
+      NCCL_CUMEM_ENABLE: "0"
+      NCCL_NVLS_ENABLE: "0"
+target:
+  attention_implementation: xla
+  weights_dtype: bfloat16
+  output_edge:
+    kind: materialized
+  spec:
+    kind: pretrained
+    model_class: param_decomp.experiments.lm.pretrain.models.llama_simple_mlp.LlamaSimpleMLP
+    run_path: goodfire/spd/runs/t-f4e40047
+wandb:
+  project: param-decomp
+  group: recipe-swap
+  tags:
+  - recipe-swap
+  - G-model-H-recipe
+  - batch-256
+  - steps-100k

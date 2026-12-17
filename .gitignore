@@ -71,3 +71,15 @@ attention-patherns/hide/cache/
 # memory-toy-model: fresh param-decomp clone (separate git repo) + caches
 memory-toy-model/hide/param-decomp-toy/
 memory-toy-model/hide/cache/
+ci-clusters/hide/cache/
+
+# task-1928 bundle p-2e0f7537 (new decomposition of pile_4l; zip re-downloadable while the share link lives, see CLAUDE.md)
+new-decomps/*.zip
+new-decomps/p-2e0f7537-share/decomposition.safetensors
+new-decomps/p-2e0f7537-share/examples/
+new-decomps/p-2e0f7537-share/param-decomp-run/pretrain_cache/
+new-decomps/p-2e0f7537-share/param-decomp-run/runs/*/ckpts/
+
+# Over GitHub's file limits, regenerable caches (Wren 2026-12-17, for the backup push)
+pythia-sparsity/hide/cache/
+qk-comp-threshold/hide/cache/

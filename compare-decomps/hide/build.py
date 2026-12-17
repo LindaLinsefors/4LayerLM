@@ -1,5 +1,5 @@
 """Build the compare-decomps widget: interactive co-CI / cos(U) / cos(V)
-heatmaps for ANY pair of the eight decompositions
+heatmaps for pairs of the twelve decompositions
 
   old  = s-55ea3f9b  (target t-9d2b8f02,  the paper's run)
   newA = p-8383f5e5  (target t-9d2b8f02,  800k steps)
@@ -15,6 +15,15 @@ heatmaps for ANY pair of the eight decompositions
                       C's recipe with the model's exact learned RoPE
                       spectrum; the first decomposition of a fully-known
                       target, see own-pretrain/)
+  H    = p-2e0f7537  (target t-9d2b8f02,  co-authors' task-1928 bundle,
+                      global-transformer CI, public commit 7b1197d)
+  I    = p-9d2b0001  (target t-9d2b8f02,  G's recipe)
+  J    = p-47de0002  (target t-freqtest47, H's recipe at batch 256)
+  Jcont= p-47de0003  (target t-freqtest47, J continued 100k steps)
+H/I/J/Jcont stats come from new_stats_modal.py; their cross co-CI exists only
+among {F, G, H, I, J, Jcont} (cross_r_new4.npz) — pairs with
+old/newA/newB/C/D/E were skipped (user decision 2026-10-15) and those combos
+are left out of the page (disabled in the x dropdown).
 
 Same UI as coci-heatmaps' interactive_newA_newB.html (y/x decomposition
 dropdowns, matrix dropdown, measure radio, match-threshold checkbox, pos-0
@@ -62,14 +71,24 @@ DATA_DIR = HERE / "data"
 sys.path.insert(0, str(ROOT))
 from load import load_tokenizer  # noqa: E402
 
-DEC = ["old", "newA", "newB", "C", "D", "E", "F", "G"]
+DEC = ["old", "newA", "newB", "C", "D", "E", "F", "G", "H", "I", "J", "Jcont"]
 TARGET = {"old": "t-9d2b8f02", "newA": "t-9d2b8f02", "newB": "t-9d2b8f02",
           "C": "t-87f91319", "D": "t-87f91319", "E": "t-75f6c439",
-          "F": "t-87f91319", "G": "t-freqtest47"}
+          "F": "t-87f91319", "G": "t-freqtest47", "H": "t-9d2b8f02",
+          "I": "t-9d2b8f02", "J": "t-freqtest47", "Jcont": "t-freqtest47"}
 RUN_ID = {"old": "s-55ea3f9b", "newA": "p-8383f5e5", "newB": "p-4d9a6a12",
           "C": "p-d60af588", "D": "p-fecd6a6b", "E": "p-bd411e35",
-          "F": "p-c45e0001", "G": "p-47de0001"}
+          "F": "p-c45e0001", "G": "p-47de0001", "H": "p-2e0f7537",
+          "I": "p-9d2b0001", "J": "p-47de0002", "Jcont": "p-47de0003"}
 TRIO = {"old", "newA", "newB"}
+# H/I/J/Jcont (added 2026-10-15): cross pairs with old/newA/newB/C/D/E were
+# skipped by user decision — those combos are absent from the page
+NEW4 = {"H", "I", "J", "Jcont"}
+EARLY = {"old", "newA", "newB", "C", "D", "E"}
+
+
+def skipped(a, b):
+    return (a in NEW4 and b in EARLY) or (b in NEW4 and a in EARLY)
 MODS = [f"h.{l}.{m}" for l in range(4)
         for m in ("attn.q_proj", "attn.k_proj", "attn.v_proj",
                   "attn.o_proj", "mlp.c_fc", "mlp.down_proj")]
@@ -284,6 +303,9 @@ def main() -> None:
     cross12 = np.load(CACHE / "cross_r_new12.npz")
     crossX = {"F": np.load(CACHE / "cross_r_F.npz"),
               "G": np.load(CACHE / "cross_r_G.npz")}
+    cross_new4 = np.load(CACHE / "cross_r_new4.npz")
+    for n in NEW4:
+        crossX[n] = cross_new4
     tok_src = {n: np.load((MCW if n in TRIO else CACHE) /
                           f"top_tokens_{n}.npz")
                for n in DEC if n != "old"}
@@ -336,6 +358,8 @@ def main() -> None:
     total_blob = 0
     for i, a in enumerate(DEC):
         for b in DEC[i:]:
+            if skipped(a, b):
+                continue
             key = f"{a}|{b}"
             has_cos[key] = TARGET[a] == TARGET[b]
             combos[key] = {}
@@ -408,7 +432,7 @@ PAGE = """<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>decomposition comparison — old/newA/newB/C/D/E/F/G</title>
+<title>decomposition comparison — old/newA/newB/C/D/E/F/G/H/I/J/Jcont</title>
 <script>__PLOTLYJS__</script>
 <style>
   body { font-family: system-ui, sans-serif; margin: 14px 20px; color: #1a1a2e; }
@@ -426,7 +450,7 @@ PAGE = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<h2>Decomposition comparison — old / newA / newB / C / D / E / F / G</h2>
+<h2>Decomposition comparison — old / newA / newB / C / D / E / F / G / H / I / J / Jcont</h2>
 <div class="sub">Pick a decomposition for each axis: <b>old</b> = s-55ea3f9b,
 <b>newA</b> = p-8383f5e5, <b>newB</b> = p-4d9a6a12 (all of pile_4l target
 t-9d2b8f02); <b>C</b> = p-d60af588 and <b>D</b> = p-fecd6a6b (attention-sink
@@ -436,9 +460,16 @@ weights, re-trained with the corrected/fitted RoPE forward — C decomposes the
 mis-loaded base-1e4 model, F the real sink LM; F's CI is likewise evaluated
 under its own fitted-RoPE forward); <b>G</b> = p-47de0001 (C's recipe on
 Linda's own attention-sink model t-freqtest47 with its exact learned RoPE
-spectrum — a fully-known target; G's CI evaluated under that spectrum).
-<b>co-CI r</b> is available for every
-pair (all eight are
+spectrum — a fully-known target; G's CI evaluated under that spectrum);
+<b>H</b> = p-2e0f7537 (co-authors' task-1928 decomposition of pile_4l
+t-9d2b8f02 — global-transformer CI fn, batch 2048, high Muon lr);
+<b>I</b> = p-9d2b0001 (G's recipe on pile_4l t-9d2b8f02); <b>J</b> =
+p-47de0002 (H's recipe on t-freqtest47, batch 256); <b>Jcont</b> = p-47de0003
+(J continued for another 100k steps). H/I/J/Jcont are only compared with each
+other and with F/G — pairs with old/newA/newB/C/D/E were not computed and are
+grayed out in the x dropdown.
+<b>co-CI r</b> is available for every computed
+pair (all twelve are
 evaluated on the same 2.05M Pile tokens); <b>cos(U)/cos(V)</b> only when both
 axes decompose the SAME target model — across different models the factors
 live in unrelated bases. Cosines are signed (each component's (U, V) gauge
@@ -454,7 +485,7 @@ mean member CI, as in the coci-heatmaps clustered09 reports; with the same
 decomposition on both axes the x axis gets the identical order, otherwise the
 x components are re-matched against the clustered y order. Zoom by dragging,
 double-click to reset, shift-drag to pan; hover a
-cell for both components' details (newA/newB/C/D/E: top activating tokens;
+cell for both components' details (all but old: top activating tokens;
 old: autointerp label). <b style="color:#00a300">Green edge ticks</b> mark
 pos-0 components (&gt; 50% of CI&gt;0.1 fires at chunk position 0). Values
 quantized to steps of 1/127. Heatmap data loads on demand from
@@ -507,6 +538,18 @@ for (const id of ["ydec", "xdec"]) {
 }
 document.getElementById("ydec").value = "newA";
 document.getElementById("xdec").value = "newB";
+// combos that were not computed (new decompositions x old/newA/newB/C/D/E)
+// are disabled in the x dropdown; x falls back to "same" if needed
+function updateX() {
+  const Y = document.getElementById("ydec").value;
+  const xs = document.getElementById("xdec");
+  for (const o of xs.options) {
+    if (o.value === "same") continue;
+    o.disabled = !DATA.combo[comboOf(Y, o.value).key];
+    o.title = o.disabled ? "comparison not computed" : "";
+  }
+  if (xs.selectedOptions[0].disabled) xs.value = "same";
+}
 const measure = () =>
   document.querySelector('input[name="meas"]:checked').value;
 const fmt = v => (v === null || v === undefined) ? "undefined" : v.toFixed(2);
@@ -701,12 +744,14 @@ async function render() {
 }
 
 matSel.addEventListener("change", render);
-document.getElementById("ydec").addEventListener("change", render);
+document.getElementById("ydec").addEventListener("change",
+  () => { updateX(); render(); });
 document.getElementById("xdec").addEventListener("change", render);
 document.getElementById("thresh").addEventListener("change", render);
 document.getElementById("cluster").addEventListener("change", render);
 for (const r of document.querySelectorAll('input[name="meas"]'))
   r.addEventListener("change", render);
+updateX();
 render();
 </script>
 </body>

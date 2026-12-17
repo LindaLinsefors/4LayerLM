@@ -1,0 +1,49 @@
+target:
+  spec:
+    kind: pretrained
+    model_class: param_decomp.experiments.lm.pretrain.models.llama_simple_mlp.LlamaSimpleMLP
+    run_path: goodfire/spd/runs/t-9d2b8f02
+  weights_dtype: bfloat16
+  output_edge:
+    kind: materialized
+  attention_implementation: xla
+decomposition:
+  sites:
+    kind: simple_mlp
+    layers:
+      kind: all
+    cs:
+      q_proj: 768
+      k_proj: 768
+      v_proj: 768
+      o_proj: 768
+      c_fc: 3072
+      down_proj: 3072
+    initialization: nonlinearity_aligned
+  ci:
+    type: global_transformer
+    input_tap: all_block_resids
+    d_model: 1088
+    n_blocks: 8
+    attention:
+      kind: mha
+      mask: causal
+      n_heads: 32
+      implementation: xla
+    ffn:
+      kind: gelu
+      hidden: 4352
+    component_conditioning:
+      kind: affine_clipped_component_activation
+      output_scale_init: 1.0
+      calibration:
+        min_n_tokens: 32768
+data:
+  train:
+    kind: name
+    name: pile_neox_tok_512
+  eval:
+    kind: name
+    name: pile_neox_tok_512_val
+pd:
+  seed: 0

@@ -1,9 +1,10 @@
 """Per-component read-in analysis for the top-20 sample-mean-CI components of
 h.0.attn.q_proj and h.0.attn.k_proj of decompositions A, B (pile_4l target
-t-9d2b8f02), D, E (sink targets t-87f91319 / t-75f6c439) and F (p-c45e0001,
-corrected-RoPE re-decomposition of t-87f91319) — the analyze_top20_{C,old}
-analogue. Decompositions from argv (default all five):
-    python analyze_top20_new.py A B D E F
+t-9d2b8f02), D, E (sink targets t-87f91319 / t-75f6c439) F (p-c45e0001,
+corrected-RoPE re-decomposition of t-87f91319) and G (p-47de0001, C's recipe
+on Linda's own pretrain t-freqtest47) — the analyze_top20_{C,old} analogue.
+Decompositions from argv (default all six):
+    python analyze_top20_new.py A B D E F G
 
 Outputs ../<dec>/{v_dot_embeddings,v_dot_vs_ci}/<matrix>/<mean CI:.2f>-CI-<id>.png
 (same figure formats + dense labels as components/C, via labeling.py).
@@ -11,12 +12,12 @@ Outputs ../<dec>/{v_dot_embeddings,v_dot_vs_ci}/<matrix>/<mean CI:.2f>-CI-<id>.p
 V factors: uv caches store V as (C, d_in) — ROW c is component c's read-in
 (uv_newA/newB are alive-only; row index via cross_alive.npz). Sign gauge =
 majority-positive-activation from the act_signs caches. Requires
-cache/ci_per_token_<dec>_<h0q|h0k>_top20.npz from ci_per_token_modal_{AB,DE}.py.
+cache/ci_per_token_<dec>_<h0q|h0k>_top20.npz from ci_per_token_modal_{AB,DE,F,G}.py.
 
 ⚠ D/E CI values via the public JAX sink loader = broken RoPE (rope_report.md);
 token-identity-level statistics expected to survive qualitatively. A/B are
 clean; F is clean too (its caches were computed under the fitted spectrum,
-which IS F's training-time forward).
+which IS F's training-time forward); G likewise (freqtest47's learned spectrum).
 """
 import sys
 from pathlib import Path
@@ -58,6 +59,11 @@ DECS = {
               coci="coci-heatmaps/hide/cache/coci_F.npz",
               tt="mean-ci-widget/hide/cache/top_tokens_F.npz",
               target="sink-models/pretrain_cache/spd-t-87f91319/model_step_100000.safetensors"),
+    "G": dict(uv="compare-decomps/hide/cache/uv_G.npz", alive_key=None,
+              signs="compare-decomps/hide/cache/act_signs_G.npz",
+              coci="coci-heatmaps/hide/cache/coci_G.npz",
+              tt="mean-ci-widget/hide/cache/top_tokens_G.npz",
+              target="sink-models/pretrain_cache/spd-t-freqtest47/model_step_100000.safetensors"),
 }
 MODS = ("h.0.attn.q_proj", "h.0.attn.k_proj")
 BLUE, INK = "#3D6DE2", "#39485E"
